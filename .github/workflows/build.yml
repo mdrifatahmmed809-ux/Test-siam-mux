@@ -1,0 +1,197 @@
+name: Build
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: termux/termux-app
+      - uses: actions/checkout@v4
+        with:
+          path: my
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Storage lock
+        run: |
+          cat > patch.py <<'EOF'
+          import re
+          A = "app/src/main/java/com/termux/app/"
+          p = A + "TermuxActivity.java"
+          s = open(p).read()
+          hook = """
+          MyTermSetup.install(this);
+          MyTermHeader.add(this);
+                  if (checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != 0)
+                      startActivity(new android.content.Intent(this, GateActivity.class));"""
+          s, n = re.subn(r"(void onResume\(\)\s*\{\s*super\.onResume\(\);)", lambda m: m.group(1) + hook, s, count=1)
+          assert n == 1, "onResume not found"
+          open(p, "w").write(s)
+          open(A + "GateActivity.java", "w").write(r"""package com.termux.app;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.widget.*;
+
+          public class GateActivity extends Activity {
+              static final String P = "android.permission.WRITE_EXTERNAL_STORAGE";
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER);
+                  root.setPadding(dp(28), dp(28), dp(28), dp(28));
+                  root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                          new int[]{0xFF0B1020, 0xFF2A0F52, 0xFF003B46}));
+                  add(root, ">_", 56, 0xFF00FFAA, 0);
+                  add(root, "SIAM TERMUX", 34, Color.WHITE, 8);
+                  add(root, "Developer by Siam vai", 16, 0xFF4DE3FF, 16);
+                  add(root, "Telegram: @sellerbuyer69", 16, 0xFFFFD166, 4);
+                  add(root, "চালু করতে Storage permission দিন", 15, 0xFFB8C4E0, 40);
+                  Button btn = new Button(this);
+                  btn.setText("ALLOW PERMISSION");
+                  btn.setTextColor(0xFF06121A);
+                  btn.setTypeface(Typeface.DEFAULT_BOLD);
+                  GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                          new int[]{0xFF00FFAA, 0xFF4DE3FF});
+                  bg.setCornerRadius(dp(30));
+                  btn.setBackground(bg);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
+                  lp.topMargin = dp(20);
+                  root.addView(btn, lp);
+                  btn.setOnClickListener(v -> {
+                      boolean asked = getPreferences(0).getBoolean("asked", false);
+                      if (!asked || shouldShowRequestPermissionRationale(P)) {
+                          getPreferences(0).edit().putBoolean("asked", true).apply();
+                          requestPermissions(new String[]{P}, 1);
+                      } else startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
+                              Uri.parse("package:" + getPackageName())));
+                  });
+                  setContentView(root);
+              }
+              void add(LinearLayout root, String s, int size, int color, int top) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(size);
+                  t.setTextColor(color);
+                  t.setGravity(Gravity.CENTER);
+                  t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                  t.setPadding(0, dp(top), 0, 0);
+                  root.addView(t);
+              }
+              int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+              protected void onResume() {
+                  super.onResume();
+                  if (checkSelfPermission(P) == 0) finish();
+              }
+              public void onBackPressed() { moveTaskToBack(true); }
+          }
+          """)
+          open(A + "MyTermHeader.java", "w").write(r"""package com.termux.app;
+          import android.app.Activity;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.*;
+          import android.widget.*;
+
+          public class MyTermHeader {
+              static void add(Activity a) {
+                  ViewGroup content = a.findViewById(android.R.id.content);
+                  if (content.findViewWithTag("myterm") != null || content.getChildCount() == 0) return;
+                  float d = a.getResources().getDisplayMetrics().density;
+                  int h = (int) (64 * d);
+                  View main = content.getChildAt(0);
+                  ViewGroup.MarginLayoutParams mp = (ViewGroup.MarginLayoutParams) main.getLayoutParams();
+                  mp.topMargin = h;
+                  main.setLayoutParams(mp);
+                  TextView t = new TextView(a);
+                  t.setTag("myterm");
+                  t.setText("★ SIAM TERMUX ★
+          Developer by Siam vai  •  @sellerbuyer69");
+                  t.setTextColor(Color.WHITE);
+                  t.setTextSize(13);
+                  t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                  t.setGravity(Gravity.CENTER);
+                  t.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                          new int[]{0xFF4A148C, 0xFF00695C}));
+                  content.addView(t, new FrameLayout.LayoutParams(-1, h, Gravity.TOP));
+              }
+          }
+          """)
+          m = "app/src/main/AndroidManifest.xml"
+          s = open(m).read()
+          assert "</application>" in s
+          s = s.replace("</application>", '<activity android:name=".app.GateActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"/>\n    </application>')
+          open(m, "w").write(s)
+          import os, shutil
+          os.makedirs("app/src/main/assets", exist_ok=True)
+          for f in ("run.py", "myterm.sh", "colors.properties", "termux.properties"):
+              shutil.copy("my/" + f, "app/src/main/assets/" + f)
+          open(A + "MyTermSetup.java", "w").write(r"""package com.termux.app;
+          import android.content.Context;
+          import java.io.*;
+
+          public class MyTermSetup {
+              static void install(Context c) {
+                  try {
+                      File home = new File(c.getFilesDir(), "home");
+                      new File(home, ".myterm").mkdirs();
+                      new File(home, ".termux").mkdirs();
+                      copy(c, "run.py", new File(home, "run.py"), true);
+                      copy(c, "myterm.sh", new File(home, ".myterm/myterm.sh"), true);
+                      copy(c, "colors.properties", new File(home, ".termux/colors.properties"), false);
+                      copy(c, "termux.properties", new File(home, ".termux/termux.properties"), false);
+                      File done = new File(home, ".myterm/installed");
+                      if (!done.exists()) {
+                          try (FileWriter w = new FileWriter(new File(home, ".bashrc"), true)) {
+                              w.write("\n. ~/.myterm/myterm.sh\n");
+                          }
+                          done.createNewFile();
+                      }
+                  } catch (IOException e) {
+                      android.util.Log.e("MyTerm", "setup failed", e);
+                  }
+              }
+              static void copy(Context c, String name, File to, boolean replace) throws IOException {
+                  if (to.exists() && !replace) return;
+                  try (InputStream in = c.getAssets().open(name); OutputStream out = new FileOutputStream(to)) {
+                      byte[] b = new byte[4096];
+                      int n;
+                      while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                  }
+              }
+          }
+          """)
+          # app icon with SIAM
+          res = "app/src/main/res/"
+          def path(d, color, w):
+              return '<path android:pathData="%s" android:strokeColor="%s" android:strokeWidth="%s" android:strokeLineCap="round" android:strokeLineJoin="round"/>' % (d, color, w)
+          vec = ('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">'
+              + path("M36,34 L48,45 L36,56", "#00FFAA", 5) + path("M54,56 H72", "#FFFFFF", 5)
+              + path("M40,66 H34 V72 H40 V78 H34 M47,66 V78 M52,78 L56,66 L60,78 M54,74 H58 M65,78 V66 L69.5,72 L74,66 V78", "#4DE3FF", 2.5)
+              + '</vector>')
+          for d in ("drawable", "drawable-v26"):
+              os.makedirs(res + d, exist_ok=True)
+          open(res + "drawable/siam_fg.xml", "w").write(vec)
+          open(res + "drawable/siam_icon.xml", "w").write('<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item><color android:color="#0B1020"/></item><item android:drawable="@drawable/siam_fg"/></layer-list>')
+          open(res + "drawable-v26/siam_icon.xml", "w").write('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@android:color/black"/><foreground android:drawable="@drawable/siam_fg"/></adaptive-icon>')
+          mf = "app/src/main/AndroidManifest.xml"
+          s = open(mf).read()
+          s, n = re.subn(r'android:(icon|roundIcon)="@mipmap/[^"]*"', r'android:\1="@drawable/siam_icon"', s)
+          assert n, "launcher icon not found"
+          open(mf, "w").write(s)
+          EOF
+          python3 patch.py
+      - run: |
+          find . -name strings.xml -exec sed -i 's/TERMUX_APP_NAME "[^"]*"/TERMUX_APP_NAME "Siam Termux"/' {} +
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SiamTermux
+          path: app/build/outputs/apk/debug/*armeabi-v7a*.apk
