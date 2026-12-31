@@ -112,8 +112,7 @@ jobs:
                   main.setLayoutParams(mp);
                   TextView t = new TextView(a);
                   t.setTag("myterm");
-                  t.setText("★ SIAM TERMUX ★
-          Developer by Siam vai  •  @sellerbuyer69");
+                  t.setText("★ SIAM TERMUX ★\nDeveloper by Siam vai  •  @sellerbuyer69");
                   t.setTextColor(Color.WHITE);
                   t.setTextSize(13);
                   t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
